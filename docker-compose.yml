@@ -1,0 +1,43 @@
+version: "3.9"
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: frm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: frm
+      POSTGRES_PASSWORD: frm
+      POSTGRES_DB: frm
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U frm -d frm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: .
+    container_name: frm-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgresql://frm:frm@postgres:5432/frm?schema=public
+      JWT_ACCESS_SECRET: change-me-access
+      JWT_REFRESH_SECRET: change-me-refresh
+      JWT_ACCESS_TTL: 15m
+      JWT_REFRESH_TTL: 7d
+      NODE_ENV: production
+      DB_CONNECT_RETRIES: 15
+      DB_CONNECT_RETRY_DELAY_MS: 2000
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./uploads:/app/uploads
+
+volumes:
+  pgdata:

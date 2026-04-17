@@ -1,0 +1,313 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model audit_logs {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String        @db.Uuid
+  actor_user_id   String?       @db.Uuid
+  action          String
+  entity_name     String
+  entity_id       String?
+  old_values      Json?
+  new_values      Json?
+  ip_address      String?
+  user_agent      String?
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  users           users?        @relation(fields: [actor_user_id], references: [id], onUpdate: NoAction, map: "fk_audit_logs_actor")
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_audit_logs_organization")
+
+  @@index([entity_name, entity_id, created_at], map: "idx_audit_logs_entity_created_at")
+  @@index([organization_id, created_at], map: "idx_audit_logs_org_created_at")
+}
+
+model interaction_micro_actions {
+  interaction_id String       @db.Uuid
+  action_code    String
+  created_at     DateTime     @default(now()) @db.Timestamptz(6)
+  interactions   interactions @relation(fields: [interaction_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_interaction_micro_actions_interaction")
+
+  @@id([interaction_id, action_code])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model interactions {
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id           String                      @db.Uuid
+  visitor_id                String                      @db.Uuid
+  captured_by_user_id       String                      @db.Uuid
+  mode                      interaction_mode
+  notes                     String?
+  intake_duration_seconds   Int?
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  deleted_at                DateTime?                   @db.Timestamptz(6)
+  ctas                      ctas[]
+  document_links            document_links[]
+  interaction_micro_actions interaction_micro_actions[]
+  users                     users                       @relation(fields: [captured_by_user_id], references: [id], onUpdate: NoAction, map: "fk_interactions_captured_by")
+  organizations             organizations               @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "fk_interactions_organization")
+  visitors                  visitors                    @relation(fields: [visitor_id], references: [id], onUpdate: NoAction, map: "fk_interactions_visitor")
+
+  @@index([organization_id, created_at], map: "idx_interactions_org_created_at")
+  @@index([visitor_id, created_at], map: "idx_interactions_visitor_created_at")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model organizations {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code            String         @unique
+  name            String
+  environment_key String         @unique
+  created_at      DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime       @default(now()) @db.Timestamptz(6)
+  audit_logs      audit_logs[]
+  candidates      candidates[]
+  ctas            ctas[]
+  documents       documents[]
+  interactions    interactions[]
+  job_roles       job_roles[]
+  users           users[]
+  visitors        visitors[]
+}
+
+model permissions {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String             @unique
+  description      String
+  role_permissions role_permissions[]
+}
+
+model role_permissions {
+  role_id       String      @db.Uuid
+  permission_id String      @db.Uuid
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_role_permissions_permission")
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_role_permissions_role")
+
+  @@id([role_id, permission_id])
+}
+
+model roles {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String             @unique
+  name             String
+  role_permissions role_permissions[]
+  users            users[]
+}
+
+model users {
+  id                                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id                     String         @db.Uuid
+  role_id                             String         @db.Uuid
+  full_name                           String
+  email                               String
+  password_hash                       String
+  status                              user_status    @default(ACTIVE)
+  created_at                          DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at                          DateTime       @default(now()) @db.Timestamptz(6)
+  audit_logs                          audit_logs[]
+  ctas_ctas_created_by_user_idTousers ctas[]         @relation("ctas_created_by_user_idTousers")
+  ctas_ctas_owner_user_idTousers      ctas[]         @relation("ctas_owner_user_idTousers")
+  interactions                        interactions[]
+  organizations                       organizations  @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "fk_users_organization")
+  roles                               roles          @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "fk_users_role")
+  visitors                            visitors[]
+
+  @@unique([organization_id, email], map: "uq_users_org_email")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model visitors {
+  id                  String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id     String           @db.Uuid
+  created_by_user_id  String           @db.Uuid
+  full_name           String
+  company_name        String?
+  job_title           String?
+  email               String?
+  mobile              String?
+  category_code       String
+  source_code         String
+  interest_level_code String?
+  stage_code          String           @default("ST01")
+  consent_given       Boolean          @default(false)
+  consent_at          DateTime?        @db.Timestamptz(6)
+  created_at          DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime         @default(now()) @db.Timestamptz(6)
+  deleted_at          DateTime?        @db.Timestamptz(6)
+  candidates          candidates?
+  document_links      document_links[]
+  interactions        interactions[]
+  users               users            @relation(fields: [created_by_user_id], references: [id], onUpdate: NoAction, map: "fk_visitors_created_by")
+  organizations       organizations    @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "fk_visitors_organization")
+
+  @@index([organization_id, category_code], map: "idx_visitors_org_category_code")
+  @@index([organization_id, created_at], map: "idx_visitors_org_created_at")
+  @@index([organization_id, email], map: "idx_visitors_org_email")
+  @@index([organization_id, mobile], map: "idx_visitors_org_mobile")
+}
+
+model candidate_job_matches {
+  id                    String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  candidate_id          String     @db.Uuid
+  job_role_id           String     @db.Uuid
+  match_score           Decimal    @db.Decimal(5, 2)
+  is_top_recommendation Boolean    @default(false)
+  matched_at            DateTime   @default(now()) @db.Timestamptz(6)
+  candidates            candidates @relation(fields: [candidate_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_candidate_job_matches_candidate")
+  job_roles             job_roles  @relation(fields: [job_role_id], references: [id], onUpdate: NoAction, map: "fk_candidate_job_matches_job_role")
+
+  @@unique([candidate_id, job_role_id], map: "uq_candidate_job_matches")
+}
+
+model candidate_responses {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  candidate_id  String     @db.Uuid
+  question_code String
+  answer_text   String?
+  answer_number Float?
+  answer_json   Json?
+  created_at    DateTime   @default(now()) @db.Timestamptz(6)
+  candidates    candidates @relation(fields: [candidate_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_candidate_responses_candidate")
+
+  @@unique([candidate_id, question_code], map: "uq_candidate_responses_candidate_question")
+}
+
+model candidates {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id       String                  @db.Uuid
+  visitor_id            String                  @unique @db.Uuid
+  status                candidate_status        @default(NEW)
+  auto_match_score      Decimal?                @db.Decimal(5, 2)
+  notes                 String?
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  deleted_at            DateTime?               @db.Timestamptz(6)
+  candidate_job_matches candidate_job_matches[]
+  candidate_responses   candidate_responses[]
+  organizations         organizations           @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "fk_candidates_organization")
+  visitors              visitors                @relation(fields: [visitor_id], references: [id], onUpdate: NoAction, map: "fk_candidates_visitor")
+  document_links        document_links[]
+
+  @@index([organization_id, status, created_at], map: "idx_candidates_org_status_created_at")
+}
+
+model cta_status_history {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cta_id        String      @db.Uuid
+  old_status    cta_status?
+  new_status    cta_status
+  changed_by_id String?     @db.Uuid
+  note          String?
+  changed_at    DateTime    @default(now()) @db.Timestamptz(6)
+  ctas          ctas        @relation(fields: [cta_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_cta_status_history_cta")
+}
+
+model ctas {
+  id                                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id                      String               @db.Uuid
+  interaction_id                       String               @db.Uuid
+  type_code                            String
+  status                               cta_status           @default(NEW)
+  priority_code                        String?
+  owner_user_id                        String               @db.Uuid
+  created_by_user_id                   String               @db.Uuid
+  title                                String?
+  details                              String?
+  due_at                               DateTime             @db.Timestamptz(6)
+  completed_at                         DateTime?            @db.Timestamptz(6)
+  sla_state                            sla_state            @default(ON_TIME)
+  is_auto_generated                    Boolean              @default(false)
+  created_at                           DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at                           DateTime             @default(now()) @db.Timestamptz(6)
+  deleted_at                           DateTime?            @db.Timestamptz(6)
+  cta_status_history                   cta_status_history[]
+  users_ctas_created_by_user_idTousers users                @relation("ctas_created_by_user_idTousers", fields: [created_by_user_id], references: [id], onUpdate: NoAction, map: "fk_ctas_created_by")
+  interactions                         interactions         @relation(fields: [interaction_id], references: [id], onUpdate: NoAction, map: "fk_ctas_interaction")
+  organizations                        organizations        @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "fk_ctas_organization")
+  users_ctas_owner_user_idTousers      users                @relation("ctas_owner_user_idTousers", fields: [owner_user_id], references: [id], onUpdate: NoAction, map: "fk_ctas_owner")
+  document_links                       document_links[]
+
+  @@index([organization_id, due_at], map: "idx_ctas_org_due_at")
+  @@index([owner_user_id, status, due_at], map: "idx_ctas_owner_status_due_at")
+}
+
+model document_links {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  document_id    String        @db.Uuid
+  visitor_id     String?       @db.Uuid
+  interaction_id String?       @db.Uuid
+  cta_id         String?       @db.Uuid
+  candidate_id   String?       @db.Uuid
+  linked_at      DateTime      @default(now()) @db.Timestamptz(6)
+  candidates     candidates?   @relation(fields: [candidate_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_document_links_candidate")
+  ctas           ctas?         @relation(fields: [cta_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_document_links_cta")
+  documents      documents     @relation(fields: [document_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_document_links_document")
+  interactions   interactions? @relation(fields: [interaction_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_document_links_interaction")
+  visitors       visitors?     @relation(fields: [visitor_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_document_links_visitor")
+}
+
+model documents {
+  id                  String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id     String           @db.Uuid
+  storage_key         String           @unique
+  original_file_name  String
+  mime_type           String
+  file_size_bytes     BigInt
+  checksum_sha256     String?
+  uploaded_by_user_id String?          @db.Uuid
+  uploaded_at         DateTime         @default(now()) @db.Timestamptz(6)
+  document_links      document_links[]
+  organizations       organizations    @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "fk_documents_organization")
+}
+
+model job_roles {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id       String                  @db.Uuid
+  code                  String
+  name                  String
+  required_skills       Json
+  tags                  Json
+  is_active             Boolean                 @default(true)
+  candidate_job_matches candidate_job_matches[]
+  organizations         organizations           @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_job_roles_organization")
+
+  @@unique([organization_id, code], map: "uq_job_roles_org_code")
+}
+
+enum candidate_status {
+  NEW
+  SHORTLISTED
+  CONTACTED
+  ARCHIVED
+}
+
+enum cta_status {
+  NEW
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum interaction_mode {
+  INBOUND
+  OUTBOUND
+  SELF_PACED
+}
+
+enum sla_state {
+  ON_TIME
+  AT_RISK
+  OVERDUE
+}
+
+enum user_status {
+  ACTIVE
+  INACTIVE
+}
